@@ -1,0 +1,287 @@
+// Material 风格 Git 客户端主界面
+import { Button, LineEdit, ListView, ScrollView, Palette, StyleMetrics } from "std-widgets.slint";
+
+export struct FileRow {
+    path: string,
+    index_status: string,
+    worktree_status: string,
+    staged: bool,
+}
+
+export struct BranchRow {
+    name: string,
+    current: bool,
+}
+
+export struct CommitRow {
+    hash: string,
+    message: string,
+}
+
+export component App inherits Window {
+    title: "Material Git";
+    preferred-width: 1000px;
+    preferred-height: 640px;
+    background: Palette.background;
+
+    // 桥接回调与模型
+    in property <string> repo-root;
+    in property <string> current-branch;
+    in property <[FileRow]> files;
+    in property <[BranchRow]> branch-list;
+    in property <[CommitRow]> history-list;
+    in property <string> status-message;
+    in property <string> repo-input <=> repo-input-tf;
+
+    callback open-repo();
+    callback stage-file(string);
+    callback unstage-file(string);
+    callback commit-changes(string);
+    callback checkout-branch(string);
+    callback pull();
+    callback push();
+
+    // 界面内部状态
+    property <string> repo-input-tf;
+    property <string> commit-message-tf;
+
+    VerticalLayout {
+        // 顶部工具栏
+        Rectangle {
+            height: 56px;
+            background: Palette.alternate-background;
+            HorizontalLayout {
+                padding: StyleMetrics.layout-padding;
+                spacing: StyleMetrics.layout-padding;
+                alignment: center;
+
+                Text {
+                    vertical-alignment: center;
+                    text: "Material Git";
+                    font-size: 18px;
+                    font-weight: 700;
+                    color: Palette.foreground;
+                }
+
+                Text {
+                    vertical-alignment: center;
+                    text: repo-root == "" ? "未打开仓库" : repo-root + "（" + current-branch + "）";
+                    color: Palette.foreground;
+                    horizontal-stretch: 1;
+                }
+
+                Button {
+                    text: "拉取";
+                    clicked => { pull(); }
+                }
+                Button {
+                    text: "推送";
+                    clicked => { push(); }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            // 左侧：仓库与分支导航
+            Rectangle {
+                width: 220px;
+                background: Palette.alternate-background;
+                VerticalLayout {
+                    padding: StyleMetrics.layout-padding;
+                    spacing: StyleMetrics.layout-padding;
+
+                    Text {
+                        text: "打开仓库";
+                        font-weight: 700;
+                        color: Palette.foreground;
+                    }
+                    LineEdit {
+                        placeholder-text: "仓库路径";
+                        text: repo-input;
+                    }
+                    Button {
+                        text: "打开";
+                        clicked => { open-repo(); }
+                    }
+
+                    Text {
+                        text: "分支";
+                        font-weight: 700;
+                        color: Palette.foreground;
+                    }
+                    Rectangle {
+                        vertical-stretch: 1;
+                        border-width: 1px;
+                        border-color: Palette.border;
+                        border-radius: 8px;
+                        background: Palette.control-background;
+                        ListView {
+                            for branch in branch-list: Rectangle {
+                                height: 32px;
+                                background: branch.current ? Palette.selection-background : transparent;
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    alignment: center;
+                                    Text {
+                                        vertical-alignment: center;
+                                        text: branch.name;
+                                        color: branch.current ? Palette.selection-foreground : Palette.foreground;
+                                    }
+                                }
+                                TouchArea {
+                                    clicked => {
+                                        if (!branch.current) {
+                                            checkout-branch(branch.name);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                padding: StyleMetrics.layout-padding;
+                spacing: StyleMetrics.layout-padding;
+
+                // 右侧上半：文件状态与提交区
+                Rectangle {
+                    height: 260px;
+                    background: Palette.control-background;
+                    border-radius: 8px;
+                    border-width: 1px;
+                    border-color: Palette.border;
+                    VerticalLayout {
+                        padding: StyleMetrics.layout-padding;
+                        spacing: 4px;
+
+                        Text {
+                            text: "工作区文件";
+                            font-weight: 700;
+                            color: Palette.foreground;
+                        }
+                        Rectangle {
+                            vertical-stretch: 1;
+                            ListView {
+                                for file in files: Rectangle {
+                                    height: 36px;
+                                    HorizontalLayout {
+                                        padding-left: 8px;
+                                        padding-right: 8px;
+                                        spacing: 8px;
+                                        alignment: center;
+
+                                        Text {
+                                            vertical-alignment: center;
+                                            width: 24px;
+                                            text: file.index_status;
+                                            color: file.staged ? Palette.accent-background : Palette.foreground;
+                                        }
+                                        Text {
+                                            vertical-alignment: center;
+                                            width: 24px;
+                                            text: file.worktree_status;
+                                            color: Palette.foreground;
+                                        }
+                                        Text {
+                                            vertical-alignment: center;
+                                            horizontal-stretch: 1;
+                                            text: file.path;
+                                            color: Palette.foreground;
+                                        }
+                                        Button {
+                                            text: file.staged ? "取消暂存" : "暂存";
+                                            clicked => {
+                                                if (file.staged) {
+                                                    unstage-file(file.path);
+                                                } else {
+                                                    stage-file(file.path);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: StyleMetrics.layout-padding;
+                            LineEdit {
+                                horizontal-stretch: 1;
+                                placeholder-text: "提交信息";
+                                text <=> commit-message-tf;
+                            }
+                            Button {
+                                text: "提交";
+                                enabled: commit-message-tf != "";
+                                clicked => {
+                                    commit-changes(commit-message-tf);
+                                    commit-message-tf = "";
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 右侧下半：提交历史
+                Rectangle {
+                    vertical-stretch: 1;
+                    background: Palette.control-background;
+                    border-radius: 8px;
+                    border-width: 1px;
+                    border-color: Palette.border;
+                    VerticalLayout {
+                        padding: StyleMetrics.layout-padding;
+                        spacing: 4px;
+
+                        Text {
+                            text: "提交历史";
+                            font-weight: 700;
+                            color: Palette.foreground;
+                        }
+                        Rectangle {
+                            vertical-stretch: 1;
+                            ScrollView {
+                                VerticalLayout {
+                                    for commit in history-list: Rectangle {
+                                        height: 28px;
+                                        HorizontalLayout {
+                                            padding-left: 8px;
+                                            spacing: 8px;
+                                            Text {
+                                                vertical-alignment: center;
+                                                width: 72px;
+                                                text: commit.hash;
+                                                color: Palette.accent-background;
+                                            }
+                                            Text {
+                                                vertical-alignment: center;
+                                                text: commit.message;
+                                                color: Palette.foreground;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 底部状态栏
+        Rectangle {
+            height: 28px;
+            background: Palette.alternate-background;
+            HorizontalLayout {
+                padding-left: StyleMetrics.layout-padding;
+                padding-right: StyleMetrics.layout-padding;
+                Text {
+                    vertical-alignment: center;
+                    text: status-message;
+                    color: Palette.foreground;
+                }
+            }
+        }
+    }
+}
